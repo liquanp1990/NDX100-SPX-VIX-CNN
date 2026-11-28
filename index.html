@@ -32,9 +32,22 @@ h2{font-size:17px;margin:26px 0 10px}
 .c .r{display:flex;align-items:baseline;gap:8px;padding:2px 0}
 .c .r span{width:5.5em;color:var(--mute);font-size:13px}
 .c .r b{font-size:20px}
-.c .r small{color:var(--mute);margin-left:auto;font-size:12px}
+.c .m{color:var(--mute);font-size:12px;margin:-2px 0 8px}
+.c details{margin-top:6px;border-top:1px solid var(--line);padding-top:6px;font-size:12.5px}
+.c summary{cursor:pointer;color:var(--mute)}
+.c .ev{display:flex;justify-content:space-between;gap:6px;padding:2px 0}
 .up{color:var(--up)}.dn{color:var(--dn)}
 .foot{font-size:12px;color:var(--mute);line-height:1.8;margin:22px 0 40px;padding-top:12px;border-top:1px solid var(--line)}
+.now{margin-bottom:12px}.now:empty{display:none}
+.now .big{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.now .big span,.now .cmp span{font-size:12px;color:var(--mute);display:block}
+.now .big b{font-size:44px;line-height:1}.now .big em{font-style:normal;font-size:18px;font-weight:600}
+.now .big small{margin-left:auto;color:var(--mute);font-size:13px}
+.now .cmp{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+.now .cmp b{font-size:18px}.now .cmp i{font-style:normal;font-size:11.5px;display:block}
+.now .nm{margin:10px 0 0;font-size:13.5px}
+.hl{border-color:var(--ink)!important;box-shadow:inset 0 0 0 1px var(--ink)}
+.exp{margin-top:16px}.exp summary{cursor:pointer;font-weight:600}.exp p{font-size:13px;color:var(--mute);margin:8px 0 0}
 @media(min-width:760px){#chart{height:660px}h1{font-size:30px}}
 </style>
 </head>
@@ -44,6 +57,7 @@ h2{font-size:17px;margin:26px 0 10px}
   <h1>恐慌的时候，该害怕还是该买？</h1>
   <p id="lead"></p>
 </header>
+<section class="card now" id="now"></section>
 <section class="card">
   <div class="read" id="read"></div>
   <div class="chips" id="chips">
@@ -54,6 +68,9 @@ h2{font-size:17px;margin:26px 0 10px}
 </section>
 <h2>恐慌时买入，一年后收益如何</h2>
 <div class="cards" id="cards"></div>
+<details class="card exp"><summary>这个指数是怎么算的？</summary>
+<p>CNN 恐惧贪婪指数由七个指标合成，每项换算成 0–100 分后等权平均：股价动量、股价强度、股价广度、看跌/看涨期权比、市场波动率（VIX）、垃圾债需求、避险需求。分级：0–24 极度恐惧，25–44 恐惧，45–55 中性，56–75 贪婪，76–100 极度贪婪。</p>
+<p>注意：VIX 本身就是其中一项，所以两者并不独立，常常同向；动量、强度类指标在缓慢阴跌中也可能长期偏低，这可能是 CNN 很低时收益不一定高的原因之一。本页 CNN 数据来自第三方开源数据集，并非 CNN 官方发布。</p></details>
 <p class="foot" id="foot"></p>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
@@ -79,8 +96,8 @@ function init(d){
       if(p&&ts[s]-Date.parse(p[1])<15*864e5)p[1]=D[i-1];else fear.push([D[s],D[i-1]]);s=-1}
   }
   const shade={silent:true,itemStyle:{color:'rgba(232,89,12,.10)'},data:fear.map(r=>[{xAxis:r[0]},{xAxis:r[1]}])};
-  const bands=[[0,25,'极度恐惧','rgba(31,157,98,.16)'],[25,45,'恐惧','rgba(31,157,98,.07)'],[45,55,'中性','rgba(0,0,0,.03)'],
-    [55,75,'贪婪','rgba(208,58,58,.07)'],[75,100,'极度贪婪','rgba(208,58,58,.16)']]
+  const bands=[[0,24.5,'极度恐惧','rgba(31,157,98,.16)'],[24.5,44.5,'恐惧','rgba(31,157,98,.07)'],[44.5,55.5,'中性','rgba(0,0,0,.03)'],
+    [55.5,75.5,'贪婪','rgba(208,58,58,.07)'],[75.5,100,'极度贪婪','rgba(208,58,58,.16)']]
     .map(b=>[{yAxis:b[0],name:b[2],itemStyle:{color:b[3]},label:{show:true,position:'insideRight',color:'#65707c',fontSize:10}},{yAxis:b[1]}]);
 
   const line=(k,gi,y,extra)=>Object.assign({name:N[k],type:'line',xAxisIndex:gi,yAxisIndex:gi,showSymbol:false,
@@ -129,14 +146,38 @@ function init(d){
 
   // stats cards
   const st=d.stats,f=v=>v==null?'—':(v>=0?'+':'')+v.toFixed(1)+'%',cl=v=>v==null?'':v>=0?'up':'dn';
+  const li=(()=>{for(let i=last;i>=0;i--)if(d.cnn[i]!=null)return i;return -1})();
+  const cv=li>=0?d.cnn[li]:null,vv=d.vix[last];
+  let hc=null,hv=null;
+  if(st)st.rows.forEach(r=>{const n=parseFloat(r.k.slice(4));
+    if(r.k[0]==='C'&&cv!=null&&cv<n&&(!hc||n<parseFloat(hc.k.slice(4))))hc=r;
+    if(r.k[0]==='V'&&vv!=null&&vv>n&&(!hv||n>parseFloat(hv.k.slice(4))))hv=r;});
   if(st){
-    $('cards').innerHTML=st.rows.map(r=>'<div class="card c"><div class="k">'+r.k.replace('>',' > ').replace('<',' < ')+'<small>历史 '+r.n+' 次</small></div>'+
-      ['ndx','spx'].map(k=>'<div class="r"><span>'+N[k]+'</span><b class="'+cl(r[k])+'">'+f(r[k])+'</b><small>20年均值 '+f(st.base[k])+'</small></div>').join('')+'</div>').join('');
+    $('cards').innerHTML=st.rows.map(r=>'<div class="card c'+(r===hc||r===hv?' hl':'')+'"><div class="k">'+r.k.replace('>',' > ').replace('<',' < ')+'<small>历史 '+r.n+' 次</small></div>'+
+      ['ndx','spx'].map(k=>'<div class="r"><span>'+N[k]+'</span><b class="'+cl(r[k])+'">'+f(r[k])+'</b></div><div class="m">20年均值 '+f(st.base[k])+
+        (r[k+'_win']!=null?' · 胜率 '+r[k+'_win']+'% · 最差 '+f(r[k+'_min']):'')+'</div>').join('')+
+      (r.ev&&r.ev.length?'<details><summary>每次事件（'+r.ev.length+'）</summary>'+r.ev.map(e=>'<div class="ev"><span>'+e[0]+'</span><span class="'+cl(e[2])+'">纳指 '+f(e[2])+'</span><span class="'+cl(e[1])+'">标普 '+f(e[1])+'</span></div>').join('')+'</details>':'')+'</div>').join('');
     const r=st.rows.find(x=>x.k==='VIX>50');
     if(r)$('lead').innerHTML='VIX 超过 50 时买入并持有一年，纳指100平均 <b class="'+cl(r.ndx)+'">'+f(r.ndx)+'</b>，标普500 <b class="'+cl(r.spx)+'">'+f(r.spx)+'</b>；但这类时刻历史上只出现过 '+r.n+' 次，拿得住比买得准更难。';
   }else{
     $('lead').textContent='价格数据尚未同步。在 GitHub 的 Actions 页运行一次 update-data 即可生成完整数据。';
     $('cards').innerHTML='<p class="note warn">统计结果将在首次数据更新后显示。</p>';
+  }
+  const bd=v=>{const r=Math.round(v);return r<=24?['极度恐惧','#1f9d62']:r<=44?['恐惧','#1f9d62']:r<=55?['中性','#65707c']:r<=75?['贪婪','#d03a3a']:['极度贪婪','#d03a3a']};
+  const at=days=>{const t=ts[li]-days*864e5;let k=li;while(k>0&&ts[k]>t)k--;return d.cnn[k]};
+  if(cv!=null){
+    const b=bd(cv);
+    const cmp=[['前一交易日',li>0?d.cnn[li-1]:null],['1周前',at(7)],['1个月前',at(30)],['1年前',at(365)]];
+    let h='<div class="big"><div><span>CNN 恐惧贪婪 · '+D[li]+'</span><b style="color:'+b[1]+'">'+Math.round(cv)+'</b></div><em style="color:'+b[1]+'">'+b[0]+'</em>'+
+      (vv!=null?'<small>VIX '+fmt(vv,1)+'</small>':'')+'</div><div class="cmp">'+
+      cmp.map(c=>{const x=c[1]==null?null:bd(c[1]);return '<div><span>'+c[0]+'</span><b>'+(x?Math.round(c[1]):'—')+'</b>'+(x?'<i style="color:'+x[1]+'">'+x[0]+'</i>':'')+'</div>'}).join('')+'</div>';
+    if(st){
+      const m=[];
+      if(hc)m.push('CNN 低于 '+hc.k.slice(4)+'，对应下方“'+hc.k.replace('<',' < ')+'”：历史上 '+hc.n+' 次类似时点买入，一年后纳指100平均 '+f(hc.ndx)+'，标普500 '+f(hc.spx)+'。');
+      if(hv)m.push('VIX 高于 '+hv.k.slice(4)+'，对应下方“'+hv.k.replace('>',' > ')+'”：一年后纳指100平均 '+f(hv.ndx)+'，标普500 '+f(hv.spx)+'（历史仅 '+hv.n+' 次）。');
+      h+='<p class="nm">'+(m.join('')||'当前不在极端恐慌区，下方统计仅作历史参考。')+'</p>';
+    }
+    $('now').innerHTML=h;
   }
   $('foot').innerHTML='数据：纳指100(^NDX)、标普500(^GSPC)、VIX(^VIX) 来自 Yahoo Finance，CNN 恐惧贪婪指数来自开源数据集 whit3rabbit/fear-greed-data。数据截至 '+d.meta.updated+
     (d.meta.cnn_stale?'（CNN 指数更新滞后，最新到 '+d.meta.cnn_last+'）':'')+
