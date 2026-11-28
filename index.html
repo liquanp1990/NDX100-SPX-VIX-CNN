@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>恐慌指数与美股 · 纳指100 / 标普500 / VIX / CNN 恐惧贪婪</title>
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--ink:#14171a;--mute:#65707c;--line:#e3e6ea;--ndx:#2b59c3;--spx:#8a94a1;--vix:#e8590c;--up:#d03a3a;--dn:#1f9d62}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+.wrap{max-width:1080px;margin:0 auto;padding:0 14px}
+header{padding:22px 0 14px}
+h1{font-size:24px;line-height:1.3;margin:0 0 8px}
+#lead{margin:0;color:var(--mute);font-size:14.5px}
+#lead b{color:var(--ink)}
+h2{font-size:17px;margin:26px 0 10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}
+.read{display:grid;grid-template-columns:repeat(4,1fr);gap:4px 8px;padding:2px 2px 10px;border-bottom:1px solid var(--line)}
+.read .dt{grid-column:1/-1;font-size:12.5px;color:var(--mute)}
+.read span{font-size:11.5px;color:var(--mute);display:block}
+.read b{font-size:16px}
+.read i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}
+.chips{display:flex;gap:6px;padding:10px 0 2px}
+.chips button{border:1px solid var(--line);background:#fff;border-radius:16px;padding:4px 14px;font:inherit;font-size:13px;color:var(--mute);cursor:pointer}
+.chips button.on{background:var(--ink);border-color:var(--ink);color:#fff}
+#chart{height:560px}
+.note{font-size:12px;color:var(--mute);margin:6px 2px 0}
+.note.warn{color:#b4540a}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:10px}
+.c .k{font-weight:600;margin-bottom:6px}
+.c .k small{font-weight:400;color:var(--mute);margin-left:6px}
+.c .r{display:flex;align-items:baseline;gap:8px;padding:2px 0}
+.c .r span{width:5.5em;color:var(--mute);font-size:13px}
+.c .r b{font-size:20px}
+.c .r small{color:var(--mute);margin-left:auto;font-size:12px}
+.up{color:var(--up)}.dn{color:var(--dn)}
+.foot{font-size:12px;color:var(--mute);line-height:1.8;margin:22px 0 40px;padding-top:12px;border-top:1px solid var(--line)}
+@media(min-width:760px){#chart{height:660px}h1{font-size:30px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>恐慌的时候，该害怕还是该买？</h1>
+  <p id="lead"></p>
+</header>
+<section class="card">
+  <div class="read" id="read"></div>
+  <div class="chips" id="chips">
+    <button data-y="1">1年</button><button data-y="5">5年</button><button data-y="10">10年</button><button data-y="20" class="on">20年</button>
+  </div>
+  <div id="chart"></div>
+  <p class="note" id="note">上：纳指100与标普500（起点=100，对数轴）；中：VIX，橙色底为 VIX&gt;30 的恐慌期；下：CNN 恐惧贪婪指数（2011年起有数据）。双指捏合缩放，点按查看当日数值。</p>
+</section>
+<h2>恐慌时买入，一年后收益如何</h2>
+<div class="cards" id="cards"></div>
+<p class="foot" id="foot"></p>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
+<script>
+const C={ndx:'#2b59c3',spx:'#8a94a1',vix:'#e8590c',cnn:'#14171a'};
+const N={ndx:'纳指100',spx:'标普500',vix:'VIX',cnn:'CNN恐贪'};
+const $=id=>document.getElementById(id);
+fetch('data.json',{cache:'no-cache'}).then(r=>r.json()).then(init).catch(()=>{$('lead').textContent='数据加载失败，请稍后刷新。'});
+
+function init(d){
+  const D=d.d,ts=D.map(Date.parse),last=D.length-1;
+  const has=k=>d[k].some(v=>v!=null);
+  const pair=a=>D.map((t,i)=>[t,a[i]]);
+  const rebase=a=>{const b=a.find(v=>v!=null);return b?a.map(v=>v==null?null:+(v/b*100).toFixed(2)):a};
+  const fmt=(v,n=0)=>v==null?'—':v.toLocaleString('en-US',{maximumFractionDigits:n,minimumFractionDigits:n});
+
+  // VIX>30 runs (gaps under 15 days are merged)
+  const fear=[];let s=-1;
+  for(let i=0;i<=D.length;i++){
+    const h=i<D.length&&d.vix[i]!=null&&d.vix[i]>30;
+    if(h&&s<0)s=i;
+    if(!h&&s>=0){const p=fear[fear.length-1];
+      if(p&&ts[s]-Date.parse(p[1])<15*864e5)p[1]=D[i-1];else fear.push([D[s],D[i-1]]);s=-1}
+  }
+  const shade={silent:true,itemStyle:{color:'rgba(232,89,12,.10)'},data:fear.map(r=>[{xAxis:r[0]},{xAxis:r[1]}])};
+  const bands=[[0,25,'极度恐惧','rgba(31,157,98,.16)'],[25,45,'恐惧','rgba(31,157,98,.07)'],[45,55,'中性','rgba(0,0,0,.03)'],
+    [55,75,'贪婪','rgba(208,58,58,.07)'],[75,100,'极度贪婪','rgba(208,58,58,.16)']]
+    .map(b=>[{yAxis:b[0],name:b[2],itemStyle:{color:b[3]},label:{show:true,position:'insideRight',color:'#65707c',fontSize:10}},{yAxis:b[1]}]);
+
+  const line=(k,gi,y,extra)=>Object.assign({name:N[k],type:'line',xAxisIndex:gi,yAxisIndex:gi,showSymbol:false,
+    color:C[k],lineStyle:{width:k==='cnn'?1.2:1.5},data:pair(y)},extra||{});
+  const ax=(extra)=>Object.assign({splitLine:{lineStyle:{color:'#eef0f2'}},axisLabel:{color:'#65707c',fontSize:11}},extra);
+
+  const chart=echarts.init($('chart'));
+  chart.setOption({
+    animation:false,
+    grid:[{left:46,right:10,top:'3%',height:'43%'},{left:46,right:10,top:'54%',height:'16%'},{left:46,right:10,top:'77%',height:'13%'}],
+    xAxis:[0,1,2].map(i=>({type:'time',gridIndex:i,splitLine:{show:false},axisTick:{show:i===2},
+      axisLabel:{show:i===2,color:'#65707c',fontSize:11},axisLine:{lineStyle:{color:'#c9ced4'}},
+      axisPointer:{lineStyle:{color:'#8a94a1',type:'dashed'}}})),
+    yAxis:[ax({type:has('ndx')?'log':'value',gridIndex:0,scale:true,splitNumber:3}),
+           ax({type:'value',gridIndex:1,min:0,splitNumber:3}),
+           ax({type:'value',gridIndex:2,min:0,max:100,interval:25})],
+    dataZoom:[{type:'inside',xAxisIndex:[0,1,2],startValue:D[0],endValue:D[last]}],
+    tooltip:{trigger:'axis',showContent:false,axisPointer:{type:'line',link:[{xAxisIndex:'all'}]}},
+    series:[
+      line('spx',0,rebase(d.spx)),
+      line('ndx',0,rebase(d.ndx),{markArea:shade}),
+      line('vix',1,d.vix,{markArea:shade,markLine:{silent:true,symbol:'none',lineStyle:{type:'dashed',color:'#b8bec6'},
+        label:{color:'#65707c',fontSize:10,formatter:'{c}'},data:[{yAxis:30},{yAxis:50}]}}),
+      line('cnn',2,d.cnn,{markArea:{silent:true,data:bands}})
+    ]
+  });
+
+  const rd=i=>{
+    $('read').innerHTML='<div class="dt">'+D[i]+'</div>'+['ndx','spx','vix','cnn'].map(k=>
+      '<div><span><i style="background:'+C[k]+'"></i>'+N[k]+'</span><b>'+fmt(d[k][i],k==='ndx'||k==='spx'?0:1)+'</b></div>').join('');
+  };
+  rd(last);
+  chart.on('updateAxisPointer',e=>{
+    const a=e.axesInfo&&e.axesInfo[0];if(!a)return;
+    let lo=0,hi=last;while(lo<hi){const m=(lo+hi)>>1;ts[m]<a.value?lo=m+1:hi=m}
+    rd(lo);
+  });
+  chart.getZr().on('globalout',()=>rd(last));
+  window.addEventListener('resize',()=>chart.resize());
+
+  $('chips').onclick=e=>{
+    const y=+e.target.dataset.y;if(!y)return;
+    [...$('chips').children].forEach(b=>b.classList.toggle('on',b===e.target));
+    chart.dispatchAction({type:'dataZoom',startValue:y>=20?D[0]:ts[last]-y*365.25*864e5,endValue:D[last]});
+  };
+
+  // stats cards
+  const st=d.stats,f=v=>v==null?'—':(v>=0?'+':'')+v.toFixed(1)+'%',cl=v=>v==null?'':v>=0?'up':'dn';
+  if(st){
+    $('cards').innerHTML=st.rows.map(r=>'<div class="card c"><div class="k">'+r.k.replace('>',' > ').replace('<',' < ')+'<small>历史 '+r.n+' 次</small></div>'+
+      ['ndx','spx'].map(k=>'<div class="r"><span>'+N[k]+'</span><b class="'+cl(r[k])+'">'+f(r[k])+'</b><small>20年均值 '+f(st.base[k])+'</small></div>').join('')+'</div>').join('');
+    const r=st.rows.find(x=>x.k==='VIX>50');
+    if(r)$('lead').innerHTML='VIX 超过 50 时买入并持有一年，纳指100平均 <b class="'+cl(r.ndx)+'">'+f(r.ndx)+'</b>，标普500 <b class="'+cl(r.spx)+'">'+f(r.spx)+'</b>；但这类时刻历史上只出现过 '+r.n+' 次，拿得住比买得准更难。';
+  }else{
+    $('lead').textContent='价格数据尚未同步。在 GitHub 的 Actions 页运行一次 update-data 即可生成完整数据。';
+    $('cards').innerHTML='<p class="note warn">统计结果将在首次数据更新后显示。</p>';
+  }
+  $('foot').innerHTML='数据：纳指100(^NDX)、标普500(^GSPC)、VIX(^VIX) 来自 Yahoo Finance，CNN 恐惧贪婪指数来自开源数据集 whit3rabbit/fear-greed-data。数据截至 '+d.meta.updated+
+    (d.meta.cnn_stale?'（CNN 指数更新滞后，最新到 '+d.meta.cnn_last+'）':'')+
+    '。买入收益＝指标首次穿越阈值当日收盘买入、365天后卖出的平均涨跌幅，同一波恐慌只记一次（VIX 冷却 90 天、CNN 45 天）；20年均值为年化复合收益；未计股息、税费与成本。历史统计仅供参考，不构成投资建议。';
+}
+</script>
+</body>
+</html>
