@@ -64,7 +64,7 @@ h2{font-size:17px;margin:26px 0 10px}
     <button data-y="1">1年</button><button data-y="5">5年</button><button data-y="10">10年</button><button data-y="20" class="on">20年</button>
   </div>
   <div id="chart"></div>
-  <p class="note" id="note">上：纳指100与标普500（起点=100，对数轴）；中：VIX，橙色底为 VIX&gt;30 的恐慌期；下：CNN 恐惧贪婪指数（2011年起有数据）。双指捏合缩放，点按或移动鼠标查看当日数值，以及当天买入、一年后的收益（不足一年的日期不显示）。</p>
+  <p class="note" id="note">上：纳指100与标普500（以所选区间第一天为100，区间很长时用对数轴）；VIX 虚线为 30/40/50/60/80；中：VIX，橙色底为 VIX&gt;30 的恐慌期；下：CNN 恐惧贪婪指数（2011年起有数据）。双指捏合缩放，点按或移动鼠标查看当日数值，以及当天买入、一年后的收益（不足一年的日期不显示）。</p>
 </section>
 <h2>恐慌时买入，一年后收益如何</h2>
 <div class="cards" id="cards"></div>
@@ -100,8 +100,8 @@ function init(d){
     [55.5,75.5,'贪婪','rgba(208,58,58,.07)'],[75.5,100,'极度贪婪','rgba(208,58,58,.16)']]
     .map(b=>[{yAxis:b[0],name:b[2],itemStyle:{color:b[3]},label:{show:true,position:'insideRight',color:'#65707c',fontSize:10}},{yAxis:b[1]}]);
 
-  const line=(k,gi,y,extra)=>Object.assign({name:N[k],type:'line',xAxisIndex:gi,yAxisIndex:gi,showSymbol:false,
-    color:C[k],lineStyle:{width:k==='cnn'?1.2:1.5},data:pair(y)},extra||{});
+  const line=(k,gi,y,extra)=>Object.assign({id:k,name:N[k],type:'line',xAxisIndex:gi,yAxisIndex:gi,showSymbol:false,
+    color:C[k],lineStyle:{width:k==='cnn'?1.2:1.8},data:pair(y)},extra||{});
   const ax=(extra)=>Object.assign({splitLine:{lineStyle:{color:'#eef0f2'}},axisLabel:{color:'#65707c',fontSize:11}},extra);
 
   const chart=echarts.init($('chart'));
@@ -120,10 +120,39 @@ function init(d){
       line('spx',0,rebase(d.spx)),
       line('ndx',0,rebase(d.ndx),{markArea:shade}),
       line('vix',1,d.vix,{markArea:shade,markLine:{silent:true,symbol:'none',lineStyle:{type:'dashed',color:'#b8bec6'},
-        label:{color:'#65707c',fontSize:10,formatter:'{c}'},data:[{yAxis:30},{yAxis:50}]}}),
+        label:{color:'#65707c',fontSize:10,formatter:'{c}'},data:[30,40,50,60,80].map(v=>({yAxis:v}))}}),
       line('cnn',2,d.cnn,{markArea:{silent:true,data:bands}})
     ]
   });
+
+  // price panel: rebase to 100 at the first visible day, fit the y range; log axis only when the range is wide
+  const lb=t=>{let lo=0,hi=last;while(lo<hi){const m=(lo+hi)>>1;ts[m]<t?lo=m+1:hi=m}return lo};
+  let raf=0;
+  const yAx=(lg,min,max)=>[
+    ax({type:lg?'log':'value',gridIndex:0,scale:!lg,min,max,splitNumber:4,axisLabel:{color:'#65707c',fontSize:11,formatter:v=>Math.round(v)},
+      minorTick:{show:lg},minorSplitLine:{show:lg,lineStyle:{color:'#f3f4f6'}}}),
+    ax({type:'value',gridIndex:1,min:0,splitNumber:3}),
+    ax({type:'value',gridIndex:2,min:0,max:100,interval:25})];
+  const fit=()=>{
+    raf=0;
+    const z=chart.getOption().dataZoom[0];
+    const a=z.startValue!=null?lb(+z.startValue):Math.round((z.start||0)/100*last);
+    let b=z.endValue!=null?lb(+z.endValue):Math.round((z.end==null?100:z.end)/100*last);
+    b=Math.min(Math.max(b,a),last);
+    const out={};let lo=Infinity,hi=-Infinity;
+    ['spx','ndx'].forEach(k=>{
+      let base=null;for(let i=a;i<=b;i++)if(d[k][i]!=null){base=d[k][i];break}
+      if(!base)return;
+      out[k]=d[k].map(v=>v==null?null:+(v/base*100).toFixed(2));
+      for(let i=a;i<=b;i++){const v=out[k][i];if(v!=null){if(v<lo)lo=v;if(v>hi)hi=v}}
+    });
+    if(!isFinite(lo))return;
+    const lg=hi/lo>6;
+    chart.setOption({yAxis:yAx(lg,lg?lo*.9:undefined,lg?hi*1.1:undefined),
+      series:Object.keys(out).map(k=>({id:k,data:pair(out[k])}))},{replaceMerge:['yAxis']});
+  };
+  chart.on('dataZoom',()=>{if(!raf)raf=requestAnimationFrame(fit)});
+  fit();
 
   // one-year-forward return if bought on day i (null when less than a year of data follows)
   const fr=(k,i)=>{const t=ts[i]+365*864e5;if(t>ts[last]||d[k][i]==null)return null;
