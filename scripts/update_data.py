@@ -30,6 +30,13 @@ def fwd(dates, px, i):
         return None
     return px[bisect_left(dates, target)] / px[i] - 1
 
+def mdd(dates, px, i):
+    """Worst drawdown vs the buy price during the following year."""
+    target = dates[i] + timedelta(days=365)
+    if target > dates[-1]:
+        return None
+    return min(px[i:bisect_left(dates, target) + 1]) / px[i] - 1
+
 def main():
     for attempt in range(3):
         df = yf.download(["^NDX", "^GSPC", "^VIX"], start="1996-01-01", auto_adjust=False,
@@ -59,6 +66,9 @@ def main():
             row[k] = round(sum(r) / len(r) * 100, 1) if r else None
             row[k + "_win"] = round(sum(x > 0 for x in r) / len(r) * 100) if r else None
             row[k + "_min"] = round(min(r) * 100, 1) if r else None
+            m = [x for x in (mdd(dates, S[k], i) for i in idx) if x is not None]
+            row[k + "_dd"] = round(sum(m) / len(m) * 100, 1) if m else None
+            row[k + "_ddmin"] = round(min(m) * 100, 1) if m else None
             row["n"] = max(row["n"], len(r))
         for i in idx:  # every buy date with its one-year result
             a, b = fwd(dates, S["spx"], i), fwd(dates, S["ndx"], i)
