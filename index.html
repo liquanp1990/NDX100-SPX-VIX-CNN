@@ -64,7 +64,7 @@ h2{font-size:17px;margin:26px 0 10px}
     <button data-y="1">1年</button><button data-y="5">5年</button><button data-y="10">10年</button><button data-y="20" class="on">20年</button>
   </div>
   <div id="chart"></div>
-  <p class="note" id="note">上：纳指100与标普500（起点=100，对数轴）；中：VIX，橙色底为 VIX&gt;30 的恐慌期；下：CNN 恐惧贪婪指数（2011年起有数据）。双指捏合缩放，点按查看当日数值。</p>
+  <p class="note" id="note">上：纳指100与标普500（起点=100，对数轴）；中：VIX，橙色底为 VIX&gt;30 的恐慌期；下：CNN 恐惧贪婪指数（2011年起有数据）。双指捏合缩放，点按或移动鼠标查看当日数值，以及当天买入、一年后的收益（不足一年的日期不显示）。</p>
 </section>
 <h2>恐慌时买入，一年后收益如何</h2>
 <div class="cards" id="cards"></div>
@@ -125,9 +125,16 @@ function init(d){
     ]
   });
 
+  // one-year-forward return if bought on day i (null when less than a year of data follows)
+  const fr=(k,i)=>{const t=ts[i]+365*864e5;if(t>ts[last]||d[k][i]==null)return null;
+    let lo=i,hi=last;while(lo<hi){const m=(lo+hi)>>1;ts[m]<t?lo=m+1:hi=m}
+    return d[k][lo]==null?null:d[k][lo]/d[k][i]-1};
   const rd=i=>{
     $('read').innerHTML='<div class="dt">'+D[i]+'</div>'+['ndx','spx','vix','cnn'].map(k=>
-      '<div><span><i style="background:'+C[k]+'"></i>'+N[k]+'</span><b>'+fmt(d[k][i],k==='ndx'||k==='spx'?0:1)+'</b></div>').join('');
+      '<div><span><i style="background:'+C[k]+'"></i>'+N[k]+'</span><b>'+fmt(d[k][i],k==='ndx'||k==='spx'?0:1)+'</b></div>').join('')+
+      ['ndx','spx'].map(k=>{const v=fr(k,i);
+        return '<div style="grid-column:span 2;visibility:'+(v==null?'hidden':'visible')+'"><span>当天买入，一年后 · '+N[k]+'</span><b class="'+(v>=0?'up':'dn')+'">'+
+          (v==null?'':(v>=0?'+':'')+(v*100).toFixed(1)+'%')+'</b></div>'}).join('');
   };
   rd(last);
   chart.on('updateAxisPointer',e=>{
