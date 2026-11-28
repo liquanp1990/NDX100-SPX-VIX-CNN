@@ -48,6 +48,11 @@ h2{font-size:17px;margin:26px 0 10px}
 .now .nm{margin:10px 0 0;font-size:13.5px}
 .hl{border-color:var(--ink)!important;box-shadow:inset 0 0 0 1px var(--ink)}
 .exp{margin-top:16px}.exp summary{cursor:pointer;font-weight:600}.exp p{font-size:13px;color:var(--mute);margin:8px 0 0}
+.bar{display:flex;flex-wrap:wrap;gap:0 12px;justify-content:space-between;align-items:center}
+.evs{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:12px;padding:2px 0}
+.evs button{border:0;background:none;color:var(--mute);font:inherit;cursor:pointer;padding:2px 0;text-decoration:underline dotted}
+.c .k{cursor:pointer}.c.sel{border-color:var(--ndx);box-shadow:inset 0 0 0 1px var(--ndx)}
+.c .ev{cursor:pointer}
 @media(min-width:760px){#chart{height:660px}h1{font-size:30px}}
 </style>
 </head>
@@ -60,11 +65,13 @@ h2{font-size:17px;margin:26px 0 10px}
 <section class="card now" id="now"></section>
 <section class="card">
   <div class="read" id="read"></div>
-  <div class="chips" id="chips">
-    <button data-y="1">1年</button><button data-y="5">5年</button><button data-y="10">10年</button><button data-y="20" class="on">20年</button>
+  <div class="bar">
+    <div class="chips" id="chips"><button data-y="1">1年</button><button data-y="5">5年</button><button data-y="10">10年</button><button data-y="20" class="on">20年</button></div>
+    <div class="chips" id="tg"><button id="bdd">回撤</button><button id="bev" class="on">事件</button><button id="bma">125日线</button></div>
   </div>
+  <div class="evs" id="evs"></div>
   <div id="chart"></div>
-  <p class="note" id="note">上：纳指100与标普500（以所选区间第一天为100，区间很长时用对数轴）；VIX 虚线为 30/40/50/60/80；中：VIX，橙色底为 VIX&gt;30 的恐慌期；下：CNN 恐惧贪婪指数（2011年起有数据）。双指捏合缩放，点按或移动鼠标查看当日数值，以及当天买入、一年后的收益（不足一年的日期不显示）。</p>
+  <p class="note" id="note">上：纳指100与标普500（以所选区间第一天为100，区间很长时用对数轴）；VIX 虚线为 30/40/50/60/80；中：VIX，橙色底为 VIX&gt;30 的恐慌期；下：CNN 恐惧贪婪指数（2011年起有数据）。双指捏合缩放，点按或移动鼠标查看当日数值，以及当天买入、一年后的收益（不足一年的日期不显示）。点按下方统计卡片的标题，可在图上标出历史买入日；点开卡片里的某次事件，图会跳到那一天。“回撤”把价格层切换为距前高跌幅，“125日线”叠加标普500的125日均线。</p>
 </section>
 <h2>恐慌时买入，一年后收益如何</h2>
 <div class="cards" id="cards"></div>
@@ -121,16 +128,20 @@ function init(d){
       line('ndx',0,rebase(d.ndx),{markArea:shade}),
       line('vix',1,d.vix,{markArea:shade,markLine:{silent:true,symbol:'none',lineStyle:{type:'dashed',color:'#b8bec6'},
         label:{color:'#65707c',fontSize:10,formatter:'{c}'},data:[30,40,50,60,80].map(v=>({yAxis:v}))}}),
-      line('cnn',2,d.cnn,{markArea:{silent:true,data:bands}})
+      line('cnn',2,d.cnn,{markArea:{silent:true,data:bands}}),
+      {id:'ma',name:'标普500 125日均线',type:'line',xAxisIndex:0,yAxisIndex:0,showSymbol:false,silent:true,data:[],lineStyle:{width:1.2,type:'dashed',color:'#5f6b7a'},color:'#5f6b7a'}
     ]
   });
 
-  // price panel: rebase to 100 at the first visible day, fit the y range; log axis only when the range is wide
+  // price panel: rebase to 100 at the first visible day, or drawdown from the running peak; log axis only when the range is wide
   const lb=t=>{let lo=0,hi=last;while(lo<hi){const m=(lo+hi)>>1;ts[m]<t?lo=m+1:hi=m}return lo};
-  let raf=0;
+  let raf=0,dd=false,showMA=false,showEv=true,cur=-1;
+  const ma=d.spx.map(()=>null);
+  if(has('spx')){let sm=0;for(let i=0;i<=last;i++){sm+=d.spx[i];if(i>=125)sm-=d.spx[i-125];if(i>=124)ma[i]=sm/125}}
   const yAx=(lg,min,max)=>[
-    ax({type:lg?'log':'value',gridIndex:0,scale:!lg,min,max,splitNumber:4,axisLabel:{color:'#65707c',fontSize:11,formatter:v=>Math.round(v)},
-      minorTick:{show:lg},minorSplitLine:{show:lg,lineStyle:{color:'#f3f4f6'}}}),
+    ax(dd?{type:'value',gridIndex:0,min,max:0,splitNumber:4,axisLabel:{color:'#65707c',fontSize:11,formatter:v=>Math.round(v)+'%'}}
+         :{type:lg?'log':'value',gridIndex:0,scale:!lg,min,max,splitNumber:4,axisLabel:{color:'#65707c',fontSize:11,formatter:v=>Math.round(v)},
+           minorTick:{show:lg},minorSplitLine:{show:lg,lineStyle:{color:'#f3f4f6'}}}),
     ax({type:'value',gridIndex:1,min:0,splitNumber:3}),
     ax({type:'value',gridIndex:2,min:0,max:100,interval:25})];
   const fit=()=>{
@@ -143,16 +154,47 @@ function init(d){
     ['spx','ndx'].forEach(k=>{
       let base=null;for(let i=a;i<=b;i++)if(d[k][i]!=null){base=d[k][i];break}
       if(!base)return;
-      out[k]=d[k].map(v=>v==null?null:+(v/base*100).toFixed(2));
+      let pk=base;
+      out[k]=d[k].map((v,i)=>{
+        if(v==null||i<a)return null;
+        if(dd){if(v>pk)pk=v;return +((v/pk-1)*100).toFixed(2)}
+        return +(v/base*100).toFixed(2)});
+      if(k==='spx')out.base=base;
       for(let i=a;i<=b;i++){const v=out[k][i];if(v!=null){if(v<lo)lo=v;if(v>hi)hi=v}}
     });
     if(!isFinite(lo))return;
-    const lg=hi/lo>6;
-    chart.setOption({yAxis:yAx(lg,lg?lo*.9:undefined,lg?hi*1.1:undefined),
-      series:Object.keys(out).map(k=>({id:k,data:pair(out[k])}))},{replaceMerge:['yAxis']});
+    const lg=!dd&&hi/lo>6;
+    const sr=['spx','ndx'].filter(k=>out[k]).map(k=>({id:k,data:pair(out[k]),areaStyle:{opacity:dd?.07:0}}));
+    sr.push({id:'ma',data:showMA&&!dd&&out.base?pair(ma.map(v=>v==null?null:+(v/out.base*100).toFixed(2))):[]});
+    chart.setOption({yAxis:yAx(lg,dd?Math.min(lo*1.1,-2):lg?lo*.9:undefined,dd?undefined:lg?hi*1.1:undefined),series:sr},{replaceMerge:['yAxis']});
   };
   chart.on('dataZoom',()=>{if(!raf)raf=requestAnimationFrame(fit)});
   fit();
+
+  // events, buy-date markers, toggles
+  const EVN=[['2008 金融危机','2008-09-01','2009-03-31'],['2011 美债降级与欧债','2011-07-15','2011-12-31'],['2018Q4 加息缩表','2018-10-01','2019-01-31'],['2020 新冠','2020-02-15','2020-05-31'],['2022 加息熊市','2022-01-01','2022-12-31']];
+  const evs=EVN.map((e,j)=>{let a=-1;for(let i=0;i<=last;i++)if(D[i]>=e[1]&&D[i]<=e[2]&&d.vix[i]!=null&&(a<0||d.vix[i]>d.vix[a]))a=i;
+    return a<0?null:{n:j+1,name:e[0],i:a,from:e[1],to:e[2]}}).filter(Boolean);
+  $('evs').innerHTML=evs.map(e=>'<button data-j="'+e.n+'">'+e.n+' '+e.name+'</button>').join('');
+  const zoomTo=(a,b)=>{[...$('chips').children].forEach(x=>x.classList.remove('on'));chart.dispatchAction({type:'dataZoom',startValue:a,endValue:b})};
+  $('evs').onclick=e=>{const j=+e.target.dataset.j;if(!j)return;const v=evs.find(x=>x.n===j);zoomTo(Date.parse(v.from)-60*864e5,Date.parse(v.to)+120*864e5)};
+  const dot=(i,k)=>({coord:[D[i],d[k][i]],symbolSize:9,itemStyle:{color:'#2b59c3',borderColor:'#fff',borderWidth:1.5},label:{show:false}});
+  const drawMk=()=>{
+    const r=cur>=0&&st.rows[cur],k=r?(r.k[0]==='C'?'cnn':'vix'):null;
+    const idx=r?(r.ev||[]).map(e=>D.indexOf(e[0])).filter(i=>i>=0&&d[k][i]!=null):[];
+    const pe=showEv?evs.map(e=>({coord:[D[e.i],d.vix[e.i]],name:''+e.n,symbolSize:18,itemStyle:{color:'#14171a'},label:{show:true,formatter:''+e.n,color:'#fff',fontSize:10}})):[];
+    chart.setOption({series:[
+      {id:'vix',markPoint:{silent:true,data:pe.concat(k==='vix'?idx.map(i=>dot(i,k)):[])}},
+      {id:'cnn',markPoint:{silent:true,data:k==='cnn'?idx.map(i=>dot(i,k)):[]}},
+      {id:'ndx',markLine:{silent:true,symbol:'none',label:{show:false},lineStyle:{color:'#2b59c3',type:'dotted',width:1,opacity:.6},data:idx.map(i=>({xAxis:D[i]}))}}]});
+    [...$('cards').children].forEach((c,j)=>c.classList.toggle('sel',j===cur));
+    $('evs').style.display=showEv?'flex':'none';
+  };
+  const tg=(id,fn)=>{$(id).onclick=()=>{fn();$(id).classList.toggle('on')}};
+  tg('bdd',()=>{dd=!dd;fit()});
+  tg('bev',()=>{showEv=!showEv;drawMk()});
+  tg('bma',()=>{showMA=!showMA;fit()});
+  drawMk();
 
   // one-year-forward return if bought on day i (null when less than a year of data follows)
   const fr=(k,i)=>{const t=ts[i]+365*864e5;if(t>ts[last]||d[k][i]==null)return null;
@@ -189,10 +231,15 @@ function init(d){
     if(r.k[0]==='C'&&cv!=null&&cv<n&&(!hc||n<parseFloat(hc.k.slice(4))))hc=r;
     if(r.k[0]==='V'&&vv!=null&&vv>n&&(!hv||n>parseFloat(hv.k.slice(4))))hv=r;});
   if(st){
-    $('cards').innerHTML=st.rows.map(r=>'<div class="card c'+(r===hc||r===hv?' hl':'')+'"><div class="k">'+r.k.replace('>',' > ').replace('<',' < ')+'<small>历史 '+r.n+' 次</small></div>'+
+    $('cards').innerHTML=st.rows.map((r,i)=>'<div class="card c'+(r===hc||r===hv?' hl':'')+'" data-i="'+i+'"><div class="k">'+r.k.replace('>',' > ').replace('<',' < ')+'<small>历史 '+r.n+' 次</small></div>'+
       ['ndx','spx'].map(k=>'<div class="r"><span>'+N[k]+'</span><b class="'+cl(r[k])+'">'+f(r[k])+'</b></div><div class="m">20年均值 '+f(st.base[k])+
-        (r[k+'_win']!=null?' · 胜率 '+r[k+'_win']+'% · 最差 '+f(r[k+'_min']):'')+'</div>').join('')+
+        (r[k+'_win']!=null?' · 胜率 '+r[k+'_win']+'% · 最差 '+f(r[k+'_min']):'')+'</div>'+(r[k+'_dd']!=null?'<div class="m" style="margin-top:-6px">一年内平均最大浮亏 '+f(r[k+'_dd'])+' · 最深 '+f(r[k+'_ddmin'])+'</div>':'')).join('')+
       (r.ev&&r.ev.length?'<details><summary>每次事件（'+r.ev.length+'）</summary>'+r.ev.map(e=>'<div class="ev"><span>'+e[0]+'</span><span class="'+cl(e[2])+'">纳指 '+f(e[2])+'</span><span class="'+cl(e[1])+'">标普 '+f(e[1])+'</span></div>').join('')+'</details>':'')+'</div>').join('');
+    $('cards').onclick=e=>{
+      const c=e.target.closest('.c');if(!c)return;const i=+c.dataset.i,row=e.target.closest('.ev');
+      if(row){const t=Date.parse(row.firstChild.textContent);cur=i;drawMk();zoomTo(t-150*864e5,t+420*864e5);$('chart').scrollIntoView({behavior:'smooth',block:'center'})}
+      else if(e.target.closest('.k')){cur=cur===i?-1:i;drawMk()}
+    };
     const r=st.rows.find(x=>x.k==='VIX>50');
     if(r)$('lead').innerHTML='VIX 超过 50 时买入并持有一年，纳指100平均 <b class="'+cl(r.ndx)+'">'+f(r.ndx)+'</b>，标普500 <b class="'+cl(r.spx)+'">'+f(r.spx)+'</b>；但这类时刻历史上只出现过 '+r.n+' 次，拿得住比买得准更难。';
   }else{
@@ -213,6 +260,12 @@ function init(d){
       if(hv)m.push('VIX 高于 '+hv.k.slice(4)+'，对应下方“'+hv.k.replace('>',' > ')+'”：一年后纳指100平均 '+f(hv.ndx)+'，标普500 '+f(hv.spx)+'（历史仅 '+hv.n+' 次）。');
       h+='<p class="nm">'+(m.join('')||'当前不在极端恐慌区，下方统计仅作历史参考。')+'</p>';
     }
+    const pr=(a,v)=>{let n=0,c=0;for(const x of a)if(x!=null){n++;if(x<=v)c++}return n?Math.round(c/n*100):null};
+    const nx=d.ndx.filter(v=>v!=null),ddn=nx.length?nx[nx.length-1]/Math.max(...nx)-1:null,ex=[];
+    if(vv!=null)ex.push('VIX 处于近20年第 '+pr(d.vix,vv)+' 百分位');
+    ex.push('CNN 处于2011年以来第 '+pr(d.cnn,cv)+' 百分位');
+    if(ddn!=null)ex.push(ddn>-.0005?'纳指100处于近20年高点':'纳指100距近20年高点 '+(ddn*100).toFixed(1)+'%');
+    h+='<p class="nm" style="color:var(--mute);font-size:12.5px">'+ex.join(' · ')+'（百分位越高，数值越高）</p>';
     $('now').innerHTML=h;
   }
   $('foot').innerHTML='数据：纳指100(^NDX)、标普500(^GSPC)、VIX(^VIX) 来自 Yahoo Finance，CNN 恐惧贪婪指数来自开源数据集 whit3rabbit/fear-greed-data。数据截至 '+d.meta.updated+
