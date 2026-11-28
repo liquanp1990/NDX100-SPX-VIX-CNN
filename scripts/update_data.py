@@ -42,7 +42,8 @@ def main():
          "cnn": [cnn.get(d.isoformat()) for d in dates]}
 
     rules = [("VIX>30", "vix", lambda v: v > 30, 90), ("VIX>50", "vix", lambda v: v > 50, 90),
-             ("VIX>80", "vix", lambda v: v > 80, 90), ("CNN<15", "cnn", lambda v: v < 15, 45),
+             ("VIX>80", "vix", lambda v: v > 80, 90), ("CNN<10", "cnn", lambda v: v < 10, 45),
+             ("CNN<15", "cnn", lambda v: v < 15, 45),
              ("CNN<20", "cnn", lambda v: v < 20, 45), ("CNN<25", "cnn", lambda v: v < 25, 45)]
     rows = []
     for name, key, hit, cd in rules:
