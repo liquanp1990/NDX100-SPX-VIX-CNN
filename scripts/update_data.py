@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Rebuild data.json: ^NDX / ^GSPC / ^VIX from Yahoo Finance + CNN Fear & Greed
 (whit3rabbit/fear-greed-data). Fails without touching data.json if data looks wrong."""
-import csv, io, json, sys, urllib.request
+import csv, io, json, sys, time, urllib.request
 from bisect import bisect_left
 from datetime import date, timedelta
 import yfinance as yf
@@ -31,11 +31,15 @@ def fwd(dates, px, i):
     return px[bisect_left(dates, target)] / px[i] - 1
 
 def main():
-    df = yf.download(["^NDX", "^GSPC", "^VIX"], start="1996-01-01",
-                     auto_adjust=False, progress=False)["Close"].dropna()
+    for attempt in range(3):
+        df = yf.download(["^NDX", "^GSPC", "^VIX"], start="1996-01-01", auto_adjust=False,
+                         progress=False, threads=False)["Close"].dropna()
+        if len(df) >= 5000:
+            break
+        time.sleep(15)
     dates = [d.date() for d in df.index]
     if len(df) < 5000 or (date.today() - dates[-1]).days > 10:
-        sys.exit(f"Yahoo data looks wrong: {len(df)} rows, last {dates[-1]}")
+        sys.exit(f"Yahoo data looks wrong: {len(df)} rows")
     cnn = load_cnn()
     cnn_last = max(cnn)
     S = {"ndx": df["^NDX"].tolist(), "spx": df["^GSPC"].tolist(), "vix": df["^VIX"].tolist(),
