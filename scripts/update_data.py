@@ -45,18 +45,25 @@ def main():
     S = {"ndx": df["^NDX"].tolist(), "spx": df["^GSPC"].tolist(), "vix": df["^VIX"].tolist(),
          "cnn": [cnn.get(d.isoformat()) for d in dates]}
 
-    rules = [("VIX>30", "vix", lambda v: v > 30, 90), ("VIX>50", "vix", lambda v: v > 50, 90),
+    rules = [("VIX>30", "vix", lambda v: v > 30, 90), ("VIX>40", "vix", lambda v: v > 40, 90),
+             ("VIX>50", "vix", lambda v: v > 50, 90), ("VIX>60", "vix", lambda v: v > 60, 90),
              ("VIX>80", "vix", lambda v: v > 80, 90), ("CNN<10", "cnn", lambda v: v < 10, 45),
              ("CNN<15", "cnn", lambda v: v < 15, 45),
              ("CNN<20", "cnn", lambda v: v < 20, 45), ("CNN<25", "cnn", lambda v: v < 25, 45)]
     rows = []
     for name, key, hit, cd in rules:
         idx = events(dates, S[key], hit, cd)
-        row = {"k": name, "n": 0}
+        row = {"k": name, "n": 0, "ev": []}
         for k in ("spx", "ndx"):
             r = [x for x in (fwd(dates, S[k], i) for i in idx) if x is not None]
             row[k] = round(sum(r) / len(r) * 100, 1) if r else None
+            row[k + "_win"] = round(sum(x > 0 for x in r) / len(r) * 100) if r else None
+            row[k + "_min"] = round(min(r) * 100, 1) if r else None
             row["n"] = max(row["n"], len(r))
+        for i in idx:  # every buy date with its one-year result
+            a, b = fwd(dates, S["spx"], i), fwd(dates, S["ndx"], i)
+            if a is not None and b is not None:
+                row["ev"].append([dates[i].isoformat(), round(a * 100, 1), round(b * 100, 1)])
         rows.append(row)
 
     s0 = next(i for i, d in enumerate(dates) if d >= date(dates[-1].year - 20, dates[-1].month, dates[-1].day))
